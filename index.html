@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Notes</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:20px;background:#f4f6f3;color:#1d2b22}
+input,textarea,button{font:inherit;padding:10px}
+input,textarea{width:100%;margin-bottom:8px}
+ul{list-style:none;padding:0}
+li{display:flex;gap:8px;background:#fff;padding:10px;margin-bottom:8px;border-radius:8px}
+li span{flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+#msg{color:#b00020}
+</style>
+</head>
+<body>
+<h1>My Notes</h1>
+<p id="msg" role="alert"></p>
+<form id="authForm" hidden>
+  <input id="email" type="email" placeholder="Email" aria-label="Email" required>
+  <input id="password" type="password" placeholder="Password (8+ characters)" aria-label="Password" minlength="8" required>
+  <button value="login">Log in</button>
+  <button value="register">Create account</button>
+</form>
+<section id="app" hidden>
+  <button id="logout">Log out</button>
+  <form id="noteForm">
+    <p><textarea id="note" aria-label="Note" maxlength="500" required></textarea></p>
+    <button>Add note</button>
+  </form>
+  <ul id="list"></ul>
+</section>
+<script>
+const $ = id => document.getElementById(id);
+const show = loggedIn => { $('app').hidden = !loggedIn; $('authForm').hidden = loggedIn; };
+
+async function api(url, method = 'GET', body) {
+  const res = await fetch(url, {
+    method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body)
+  });
+  const data = res.status === 204 ? null : await res.json();
+  if (!res.ok) throw Object.assign(new Error(data.error), { status: res.status });
+  return data;
+}
+
+async function run(action) {
+  $('msg').textContent = '';
+  try { await action(); }
+  catch (e) { if (e.status === 401) show(false); $('msg').textContent = e.message; }
+}
+
+async function load() {
+  const notes = await api('/api/notes');
+  $('list').replaceChildren(...notes.map(n => {
+    const li = document.createElement('li');
+    const span = document.createElement('span');
+    span.textContent = n.body;
+    const del = document.createElement('button');
+    del.textContent = 'Delete';
+    del.onclick = () => run(async () => { await api('/api/notes/' + n.id, 'DELETE'); await load(); });
+    li.append(span, del);
+    return li;
+  }));
+  show(true);
+}
+
+$('authForm').onsubmit = e => {
+  e.preventDefault();
+  run(async () => {
+    await api('/api/' + e.submitter.value, 'POST', { email: $('email').value, password: $('password').value });
+    $('authForm').reset();
+    await load();
+  });
+};
+$('noteForm').onsubmit = e => {
+  e.preventDefault();
+  run(async () => { await api('/api/notes', 'POST', { body: $('note').value }); $('note').value = ''; await load(); });
+};
+$('logout').onclick = () => run(async () => { await api('/api/logout', 'POST'); $('list').replaceChildren(); show(false); });
+run(load);
+</script>
+</body>
+</html>
